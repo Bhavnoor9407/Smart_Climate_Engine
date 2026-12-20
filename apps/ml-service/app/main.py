@@ -49,4 +49,6 @@ app.include_router(scenario_engine_router)
 app.include_router(optimization_router)
 
 from app.api.routes.pcmc_infra import router as pcmc_infra_router
+from app.api.routes.rag_tools import router as rag_tools_router
 app.include_router(pcmc_infra_router)
+app.include_router(rag_tools_router)

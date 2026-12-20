@@ -30,6 +30,7 @@ import {
   listInfraRequests,
   getInfraRequest,
   approveInfraRequest,
+  deleteInfraRequest,
   listHistoricalProjects,
 } from "../controllers/infra.controller.js";
 
@@ -125,6 +126,7 @@ router.post("/api/v1/infra/simulate", simulateInfra);
 router.get("/api/v1/infra/requests", listInfraRequests);
 router.get("/api/v1/infra/requests/:id", getInfraRequest);
 router.post("/api/v1/infra/requests/:id/approve", approveInfraRequest);
+router.delete("/api/v1/infra/requests/:id", deleteInfraRequest);
 router.get("/api/v1/infra/historical", listHistoricalProjects);
 router.get("/api/v1/infra/tree-species", getTreeSpecies);
 router.get("/api/v1/infra/climate-rules/:projectType", getClimateRules);

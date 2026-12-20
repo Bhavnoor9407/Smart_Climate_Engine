@@ -1,7 +1,10 @@
 """
 Chat Decision Service for Smart Climate Engine
-Grounds responses in real PostgreSQL telemetry, climate rules, uploaded documents,
-and active project candidates (plus optional Nugen AI LLM completion when configured).
+Grounds responses in:
+- Real PostgreSQL telemetry, climate rules, uploaded documents, and active project candidates
+- Open-source FAISS RAG pipeline (policy, historical, uploaded & internet-fetched documents)
+- Free LangChain tools (Open-Meteo weather/flood/AQI, DuckDuckGo, Wikipedia, arXiv) via LangGraph
+- Free local open-source LLM (Ollama llama3:8b) with deterministic fallback
 """
 import datetime
 import os
@@ -12,6 +15,9 @@ from pydantic import BaseModel, Field
 from app.db import query_all, query_one
 from app.services.query_understanding_service import understand_query
 from app.schemas.query import QueryUnderstandingRequest
+from app.services.agent_research_graph import run_research_agent
+from app.services.llm_provider import invoke_open_source_llm
+from app.services.rag_pipeline import get_rag_pipeline
 
 
 class ChatMessagePayload(BaseModel):
@@ -27,6 +33,7 @@ class ChatDecisionRequest(BaseModel):
     priorities: Optional[List[str]] = Field(default_factory=list)
     uploaded_files_context: Optional[List[str]] = Field(default_factory=list)
     active_project: Optional[Dict[str, Any]] = None
+    use_web_research: Optional[bool] = False
 
 
 class ChatDecisionResponse(BaseModel):
@@ -34,6 +41,9 @@ class ChatDecisionResponse(BaseModel):
     structured_intent: Optional[Dict[str, Any]] = None
     metrics: Optional[Dict[str, Any]] = None
     suggested_followups: List[str] = Field(default_factory=list)
+    sources: List[Dict[str, Any]] = Field(default_factory=list)
+    tools_used: List[str] = Field(default_factory=list)
+    llm_mode: Optional[str] = None
     region: str
     budget: float
     timestamp: str
@@ -140,7 +150,64 @@ class ChatDecisionService:
         else:
             active_budget = float(request.budget or 25.0)
 
-        # Build factual context string for optional LLM or grounded synthesis
+        # Route explicit research / live weather / internet / URL queries through LangGraph multi-tool agent
+        research_keywords = [
+            "search", "internet", "online", "web", "http://", "https://",
+            "arxiv", "paper", "research", "wikipedia", "wiki", "live weather",
+            "forecast", "aqi", "air quality", "pm2.5", "river discharge",
+        ]
+        if request.use_web_research or any(k in lower_query for k in research_keywords):
+            try:
+                agent_res = run_research_agent(
+                    query=raw_query,
+                    region=active_region,
+                    auto_ingest_web=bool(request.use_web_research or "search" in lower_query or "http" in lower_query or "internet" in lower_query),
+                    max_web_results=3,
+                )
+                return ChatDecisionResponse(
+                    reply=agent_res["answer"],
+                    structured_intent={"problem_type": sq.problem_type.value, "confidence": sq.confidence},
+                    suggested_followups=[
+                        "Compare the top candidate options for this corridor",
+                        "Show applicable PCMC climate rules",
+                        "Summarize indexed RAG sources",
+                    ],
+                    sources=agent_res.get("sources", []),
+                    tools_used=agent_res.get("tools_called", []),
+                    llm_mode=agent_res.get("llm_mode"),
+                    region=active_region,
+                    budget=active_budget,
+                    timestamp=now_iso,
+                )
+            except Exception:
+                pass
+
+        # Retrieve grounded RAG passages (100% free FAISS + FastEmbed / TF-IDF fallback)
+        rag_hits: List[Dict[str, Any]] = []
+        rag_sources: List[Dict[str, Any]] = []
+        tools_used: List[str] = []
+        try:
+            rag_hits = get_rag_pipeline().retrieve(raw_query, k=3)
+            if rag_hits:
+                tools_used.append("rag_knowledge_search")
+                rag_sources = [
+                    {
+                        "title": h.get("title"),
+                        "url": h.get("url"),
+                        "source_type": h.get("source_type"),
+                        "score": h.get("score"),
+                    }
+                    for h in rag_hits
+                ]
+        except Exception:
+            pass
+
+        rag_context_block = "\n".join(
+            f"- [{h.get('title')}] ({h.get('source_type')}): {h.get('snippet', '')[:320]}"
+            for h in rag_hits
+        )
+
+        # Build factual context string for open-source Ollama LLM (preferred) or optional legacy Nugen API
         sensor_lines = ", ".join(
             f"{s['variable']}: avg {s['avg_val']} (max {s['max_val']}, {s['count']} stations)"
             for s in db_ctx["sensors"]
@@ -157,9 +224,41 @@ class ChatDecisionService:
             f"Active Corridor: {active_region} | Budget: Rs. {active_budget} Cr\n"
             f"Live PostGIS Telemetry: {sensor_lines}\n"
             f"Indexed Files: {[f['original_name'] for f in db_ctx['files']]}\n"
-            f"Candidates:\n{cand_lines or 'None loaded'}"
+            f"Candidates:\n{cand_lines or 'None loaded'}\n"
+            f"RAG Knowledge Matches:\n{rag_context_block or 'None'}"
         )
 
+        # 1. Primary: Free & Open-Source local LLM via LangChain (Ollama llama3:8b)
+        history_dicts = [{"role": m.role, "content": m.content} for m in (request.history or [])]
+        oss_llm = invoke_open_source_llm(
+            system_prompt=(
+                "You are the PCMC Climate Infrastructure Decision Assistant. "
+                "Answer concisely using only the verified database, RAG, and simulation context below. "
+                "Cite document titles when referencing RAG matches:\n" + context_summary
+            ),
+            user_prompt=raw_query,
+            history=history_dicts,
+            temperature=0.2,
+            num_predict=450,
+        )
+        if oss_llm:
+            return ChatDecisionResponse(
+                reply=oss_llm["content"],
+                structured_intent={"problem_type": sq.problem_type.value, "confidence": sq.confidence},
+                suggested_followups=[
+                    "Search internet for latest PCMC climate resilience guidelines",
+                    "Check live weather and AQI for this corridor",
+                    "Compare the top candidate options for this corridor",
+                ],
+                sources=rag_sources,
+                tools_used=tools_used + [f"llm:{oss_llm['provider']}"],
+                llm_mode=f"{oss_llm['provider']}:{oss_llm['model']}",
+                region=active_region,
+                budget=active_budget,
+                timestamp=now_iso,
+            )
+
+        # 2. Optional legacy fallback only if user explicitly configured a NUGEN_API_KEY
         llm_reply = self._try_nugen_ai(raw_query, context_summary)
         if llm_reply:
             return ChatDecisionResponse(
@@ -170,6 +269,9 @@ class ChatDecisionService:
                     "Draft a municipal approval note for the recommended design",
                     "Summarize live PostGIS sensor telemetry",
                 ],
+                sources=rag_sources,
+                tools_used=tools_used + ["llm:nugen"],
+                llm_mode="nugen",
                 region=active_region,
                 budget=active_budget,
                 timestamp=now_iso,
@@ -314,6 +416,9 @@ class ChatDecisionService:
                 "priorities": sq.priorities,
             },
             suggested_followups=suggested_followups,
+            sources=rag_sources,
+            tools_used=tools_used,
+            llm_mode="deterministic_fallback",
             region=active_region,
             budget=active_budget,
             timestamp=now_iso,

@@ -22,6 +22,7 @@ async def analyze_request(payload: InfraRequestInput):
         result = run_pipeline(
             raw_request=payload.raw_request,
             officer_name=payload.officer_name,
+            enable_web_research=payload.enable_web_research,
         )
         return result
     except Exception as e:
@@ -57,13 +58,16 @@ async def simulate(payload: SimulateInput):
             tree_strip_width_m=payload.tree_strip_width_m,
             permeable_paving_pct=payload.permeable_paving_pct,
             tree_species=payload.tree_species,
+            area_hectares=payload.area_hectares,
+            spatial_form=payload.spatial_form,
         )
         explainer = get_explainer()
+        display_type = payload.custom_label or payload.project_type
         explained = []
         for i, cand in enumerate(candidates):
             brief = explainer.explain_candidate(
                 candidate=cand,
-                project_type=payload.project_type,
+                project_type=display_type,
                 location="Custom Simulation",
                 budget_crores=payload.budget_crores,
                 rank=i + 1,

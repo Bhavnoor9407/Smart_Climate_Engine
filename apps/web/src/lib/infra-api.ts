@@ -118,6 +118,9 @@ export interface HistoricalProject {
 export interface SimulateInput {
   project_type: string;
   length_km: number;
+  area_hectares?: number;
+  spatial_form?: "corridor" | "site";
+  custom_label?: string;
   budget_crores: number;
   deadline_months?: number;
   green_infra_requested: boolean;
@@ -155,6 +158,12 @@ export const infraApi = {
 
   listRequests(): Promise<{ success: boolean; data: AnalysisResult[] }> {
     return requestJson(`${API_BASE}/api/v1/infra/requests`);
+  },
+
+  deleteRequest(requestId: string): Promise<{ success: boolean; id: string }> {
+    return requestJson(`${API_BASE}/api/v1/infra/requests/${requestId}`, {
+      method: "DELETE",
+    });
   },
 
   approveRequest(

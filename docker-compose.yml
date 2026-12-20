@@ -65,11 +65,21 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-climate_user}:${POSTGRES_PASSWORD:-climate_pass}@db:5432/${POSTGRES_DB:-climate_db}
       REDIS_URL: redis://:${REDIS_PASSWORD:-redis_pass}@redis:6379/0
       APP_ENV: ${APP_ENV:-development}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3:8b}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-fastembed}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-small-en-v1.5}
+      RAG_INDEX_DIR: ${RAG_INDEX_DIR:-/app/data/rag_index}
+      HF_HUB_DISABLE_XET: "1"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "${ML_SERVICE_PORT:-8000}:8000"
     volumes:
       - ./apps/ml-service:/app:cached
       - ml_venv:/app/.venv
+      - ml_rag_data:/app/data
     depends_on:
       db:
         condition: service_healthy
@@ -163,6 +173,8 @@ volumes:
     name: sce-redis-data
   ml_venv:
     name: sce-ml-venv
+  ml_rag_data:
+    name: sce-ml-rag-data
   api_node_modules:
     name: sce-api-node-modules
   web_node_modules:

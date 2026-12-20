@@ -6,6 +6,7 @@ class InfraRequestInput(BaseModel):
     raw_request: str
     officer_name: str = "PCMC Officer"
     officer_email: Optional[str] = None
+    enable_web_research: bool = False
 
 
 class WeightOverride(BaseModel):
@@ -18,6 +19,9 @@ class WeightOverride(BaseModel):
 class SimulateInput(BaseModel):
     project_type: str
     length_km: float = 2.0
+    area_hectares: Optional[float] = None
+    spatial_form: str = "corridor"  # "corridor" | "site"
+    custom_label: Optional[str] = None
     budget_crores: float = 50.0
     deadline_months: Optional[int] = None
     green_infra_requested: bool = True

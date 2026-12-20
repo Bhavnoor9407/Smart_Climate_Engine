@@ -52,8 +52,15 @@ class PCMCAIExplainer:
             brief += f"Develops a {ha:g} hectare urban biodiversity sponge park with native shade canopies and infiltration bioswales.\n\n"
         elif project_type == "bridge":
             brief += "Constructs a flood-neutral river/canal crossing with permeable approaches and green canopy buffers.\n\n"
-        else:
+        elif project_type == "water_line":
             brief += "Upgrades trunk water distribution line with permeable trench reinstatement and compensatory tree cover.\n\n"
+        else:
+            label = project_type.replace("_", " ")
+            brief += (
+                f"Configures a climate-resilient {label} intervention with "
+                + (f"{strip:g}m vegetated {species} buffers, " if strip > 0 else "")
+                + f"{perm:g}% permeable surfaces, and stormwater retention integration.\n\n"
+            )
 
         outcomes = []
         if traffic != 0:

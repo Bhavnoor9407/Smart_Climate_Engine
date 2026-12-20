@@ -14,15 +14,20 @@ interface ScenarioSimulatorProps {
   onNavigateToChat?: (query: string) => void;
 }
 
+const SITE_TYPES = new Set(["park", "campus", "ecological"]);
+
 export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioSimulatorProps) {
   const parsed = activeProject?.parsed_request;
   const recommended = activeProject?.recommended;
 
-  const [projectType, setProjectType] = useState<string>(parsed?.project_type || "road");
+  const [projectType, setProjectType] = useState<string>(parsed?.project_type || "corridor");
+  const [customLabel, setCustomLabel] = useState<string>("Civic Infrastructure Project");
+  const [customSpatialForm, setCustomSpatialForm] = useState<"corridor" | "site">("corridor");
   const [corridorName, setCorridorName] = useState<string>(
-    parsed?.location_description || "PCMC Corridor",
+    parsed?.location_description || "PCMC Project Site / Corridor",
   );
   const [lengthKm, setLengthKm] = useState<number>(activeProject?.location?.estimated_length_km || 1.5);
+  const [areaHectares, setAreaHectares] = useState<number>(2.5);
   const [widthIncreaseM, setWidthIncreaseM] = useState<number>(
     recommended?.road_width_increase_m || parsed?.road_width_target_m || 4.0,
   );
@@ -30,7 +35,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
     recommended?.tree_strip_width_m ?? 2.0,
   );
   const [permeablePavingPct, setPermeablePavingPct] = useState<number>(
-    recommended?.permeable_paving_pct ?? 20,
+    recommended?.permeable_paving_pct ?? 25,
   );
   const [budgetCr, setBudgetCr] = useState<number>(parsed?.budget_crores || 25);
 
@@ -47,8 +52,12 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
   const [isSimulating, setIsSimulating] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
-  const [simCandidate, setSimCandidate] = useState<DesignCandidate | null>(null);
+  const [simCandidates, setSimCandidates] = useState<DesignCandidate[]>([]);
+  const [selectedIdx, setSelectedIdx] = useState<number>(0);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const isSiteBased =
+    SITE_TYPES.has(projectType) || (projectType === "custom" && customSpatialForm === "site");
 
   // Load tree species catalog from PostgreSQL via Express
   useEffect(() => {
@@ -70,9 +79,13 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
     setError(null);
     try {
       const totalW = Math.max(1, floodWeight + heatWeight + trafficWeight + costWeight);
+      const effectiveForm: "corridor" | "site" = isSiteBased ? "site" : "corridor";
       const res = await infraApi.simulate({
         project_type: projectType,
         length_km: lengthKm,
+        area_hectares: isSiteBased ? areaHectares : undefined,
+        spatial_form: effectiveForm,
+        custom_label: projectType === "custom" ? customLabel.trim() || "Custom Infrastructure" : undefined,
         budget_crores: budgetCr,
         green_infra_requested: treeStripWidthM > 0,
         road_width_target_m: projectType === "road" ? widthIncreaseM : undefined,
@@ -87,9 +100,10 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
         },
       });
       if (res.data?.candidates?.length > 0) {
-        setSimCandidate(res.data.candidates[0]);
+        setSimCandidates(res.data.candidates);
+        setSelectedIdx(0);
       } else {
-        setSimCandidate(null);
+        setSimCandidates([]);
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Simulation request failed.");
@@ -98,7 +112,10 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
     }
   }, [
     projectType,
+    customLabel,
+    isSiteBased,
     lengthKm,
+    areaHectares,
     widthIncreaseM,
     treeStripWidthM,
     permeablePavingPct,
@@ -120,7 +137,10 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
     };
   }, [runSimulation]);
 
-  const headroom = simCandidate?.cost_headroom_crores ?? (simCandidate ? budgetCr - simCandidate.estimated_cost_crores : 0);
+  const simCandidate = simCandidates[selectedIdx] || simCandidates[0] || null;
+  const headroom =
+    simCandidate?.cost_headroom_crores ??
+    (simCandidate ? budgetCr - simCandidate.estimated_cost_crores : 0);
   const scorePct = simCandidate?.score !== undefined ? Math.round(simCandidate.score * 100) : null;
 
   return (
@@ -131,7 +151,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
           <p className="page-kicker">Simulate</p>
           <h1 className="page-title mt-1">Try a different design</h1>
           <p className="text-sm text-notion-secondary mt-2 leading-relaxed">
-            Move the controls. The estimate updates from the same model used in analysis.
+            Pick a broad infrastructure model or a custom project type, adjust parameters, and compare generated options.
           </p>
         </div>
 
@@ -154,25 +174,34 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-notion-secondary mb-1.5">
-                  Project Type
+                  Project Category
                 </label>
                 <select
                   value={projectType}
                   onChange={(e) => setProjectType(e.target.value)}
                   className="field w-full px-3 py-2 text-sm cursor-pointer"
                 >
-                  <option value="road">Road Widening</option>
-                  <option value="metro">Metro Corridor</option>
-                  <option value="drainage">Storm Drainage</option>
-                  <option value="park">Urban Sponge Park</option>
-                  <option value="bridge">Bridge / Crossing</option>
-                  <option value="water_line">Water Supply Line</option>
+                  <optgroup label="Broad Infrastructure Models">
+                    <option value="corridor">Linear Corridor / Street / Transit</option>
+                    <option value="campus">Civic Site / Campus / Building</option>
+                    <option value="water_infra">Water / Drainage / Utility Network</option>
+                    <option value="ecological">Green Zone / Riverfront / Wetland</option>
+                    <option value="custom">Custom Infrastructure Project…</option>
+                  </optgroup>
+                  <optgroup label="PCMC Specific Presets">
+                    <option value="road">Road Widening</option>
+                    <option value="metro">Metro Corridor</option>
+                    <option value="drainage">Storm Drainage</option>
+                    <option value="park">Urban Sponge Park</option>
+                    <option value="bridge">Bridge / Crossing</option>
+                    <option value="water_line">Water Supply Line</option>
+                  </optgroup>
                 </select>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-notion-secondary mb-1.5">
-                  Corridor Label
+                  Project Location / Name
                 </label>
                 <input
                   type="text"
@@ -181,24 +210,88 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                   className="field w-full px-3 py-2 text-sm"
                 />
               </div>
+
+              {projectType === "custom" && (
+                <>
+                  <div>
+                    <label className="block text-xs font-medium text-notion-secondary mb-1.5">
+                      Custom Project Type
+                    </label>
+                    <input
+                      type="text"
+                      value={customLabel}
+                      onChange={(e) => setCustomLabel(e.target.value)}
+                      placeholder="e.g. Bus Terminal, Hospital Campus, Cycle Track"
+                      className="field w-full px-3 py-2 text-sm"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-notion-secondary mb-1.5">
+                      Spatial Footprint
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setCustomSpatialForm("corridor")}
+                        className={`px-3 py-2 rounded-md border text-xs cursor-pointer ${
+                          customSpatialForm === "corridor"
+                            ? "bg-accent-soft text-accent border-accent/30 font-medium"
+                            : "field text-notion-secondary"
+                        }`}
+                      >
+                        Linear (km)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setCustomSpatialForm("site")}
+                        className={`px-3 py-2 rounded-md border text-xs cursor-pointer ${
+                          customSpatialForm === "site"
+                            ? "bg-accent-soft text-accent border-accent/30 font-medium"
+                            : "field text-notion-secondary"
+                        }`}
+                      >
+                        Site Area (ha)
+                      </button>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div>
-                <div className="flex justify-between text-xs mb-1.5">
-                  <span className="text-notion-secondary">Corridor Length</span>
-                  <span className="font-mono text-notion-text">{lengthKm} km</span>
+              {isSiteBased ? (
+                <div>
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-notion-secondary">Site Area</span>
+                    <span className="font-mono text-notion-text">{areaHectares} ha</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="25.0"
+                    step="0.5"
+                    value={areaHectares}
+                    onChange={(e) => setAreaHectares(Number(e.target.value))}
+                    className="w-full appearance-none cursor-pointer"
+                  />
                 </div>
-                <input
-                  type="range"
-                  min="0.5"
-                  max="10.0"
-                  step="0.1"
-                  value={lengthKm}
-                  onChange={(e) => setLengthKm(Number(e.target.value))}
-                  className="w-full appearance-none cursor-pointer"
-                />
-              </div>
+              ) : (
+                <div>
+                  <div className="flex justify-between text-xs mb-1.5">
+                    <span className="text-notion-secondary">Corridor Length</span>
+                    <span className="font-mono text-notion-text">{lengthKm} km</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="10.0"
+                    step="0.1"
+                    value={lengthKm}
+                    onChange={(e) => setLengthKm(Number(e.target.value))}
+                    className="w-full appearance-none cursor-pointer"
+                  />
+                </div>
+              )}
 
               {projectType === "road" && (
                 <div>
@@ -220,7 +313,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
 
               <div>
                 <div className="flex justify-between text-xs mb-1.5">
-                  <span className="text-notion-secondary">Tree Strip Width</span>
+                  <span className="text-notion-secondary">Green Buffer / Canopy Strip</span>
                   <span className="font-mono text-notion-text">{treeStripWidthM} m</span>
                 </div>
                 <input
@@ -274,7 +367,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                 {[
                   { label: "Flood", val: floodWeight, set: setFloodWeight },
                   { label: "Cooling", val: heatWeight, set: setHeatWeight },
-                  { label: "Traffic", val: trafficWeight, set: setTrafficWeight },
+                  { label: "Mobility", val: trafficWeight, set: setTrafficWeight },
                   { label: "Cost", val: costWeight, set: setCostWeight },
                 ].map((w) => (
                   <div key={w.label}>
@@ -339,11 +432,32 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
           <div className="panel p-5 space-y-4 lg:sticky lg:top-6">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-xs text-notion-secondary">Estimate</p>
+                <p className="text-xs text-notion-secondary">
+                  {projectType === "custom" ? customLabel : projectType.replace("_", " ")}
+                </p>
                 <h3 className="font-serif text-lg text-notion-text mt-0.5">{corridorName}</h3>
               </div>
               {isSimulating && <RefreshCw className="w-3.5 h-3.5 text-notion-secondary animate-spin shrink-0 mt-1" />}
             </div>
+
+            {simCandidates.length > 1 && (
+              <div className="flex items-center gap-1.5">
+                {simCandidates.map((cand, idx) => (
+                  <button
+                    key={cand.rank || idx}
+                    type="button"
+                    onClick={() => setSelectedIdx(idx)}
+                    className={`px-2.5 py-1 rounded text-[11px] border transition-colors cursor-pointer ${
+                      selectedIdx === idx
+                        ? "bg-accent-soft text-accent border-accent/30 font-medium"
+                        : "border-notion-border text-notion-secondary hover:text-notion-text"
+                    }`}
+                  >
+                    {idx === 0 ? "Option 1 ★" : `Option ${idx + 1}`}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {error && (
               <div className="flex items-center gap-2 text-xs text-danger bg-danger-soft border border-danger rounded-md p-2.5">
@@ -355,6 +469,11 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
             {simCandidate ? (
               <>
                 <div className="border-b border-notion-border pb-4">
+                  {simCandidate.design_title && (
+                    <div className="text-xs font-medium text-notion-text mb-1">
+                      {simCandidate.design_title}
+                    </div>
+                  )}
                   <div className="font-serif text-3xl text-notion-text">
                     Rs {simCandidate.estimated_cost_crores.toFixed(2)}
                     <span className="text-base text-notion-secondary"> Cr</span>
@@ -373,7 +492,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                     <span className="font-mono text-notion-text">-{simCandidate.heat_reduction_c}°C</span>
                   </div>
                   <div className="flex justify-between gap-3">
-                    <span className="text-notion-secondary">Traffic</span>
+                    <span className="text-notion-secondary">Mobility / Access</span>
                     <span className="font-mono text-notion-text">+{simCandidate.traffic_change_pct}%</span>
                   </div>
                   <div className="flex justify-between gap-3">
@@ -403,7 +522,7 @@ export function ScenarioSimulator({ activeProject, onNavigateToChat }: ScenarioS
                     type="button"
                     onClick={() =>
                       onNavigateToChat(
-                        `Evaluate this simulated ${projectType} scenario for ${corridorName}: Rs. ${simCandidate.estimated_cost_crores} Cr cost, -${simCandidate.heat_reduction_c}°C cooling, ${simCandidate.flood_risk_change_pct}% flood risk change, ${simCandidate.trees_count ?? 0} trees.`,
+                        `Evaluate this simulated ${projectType === "custom" ? customLabel : projectType} scenario for ${corridorName}: Rs. ${simCandidate.estimated_cost_crores} Cr cost, -${simCandidate.heat_reduction_c}°C cooling, ${simCandidate.flood_risk_change_pct}% flood risk change, ${simCandidate.trees_count ?? 0} trees.`,
                       )
                     }
                     className="btn-quiet w-full px-3 py-2 text-xs flex items-center justify-center gap-1.5"
