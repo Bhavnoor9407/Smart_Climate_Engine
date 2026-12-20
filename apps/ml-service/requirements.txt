@@ -9,9 +9,16 @@ langchain==0.2.16
 langchain-community==0.2.16
 langchain-core==0.2.39
 langgraph==0.2.28
+# Open-source RAG, Vector Store, Embeddings & Internet Document Loaders
+faiss-cpu>=1.8.0,<2.0.0
+fastembed>=0.3.6,<0.6.0
+duckduckgo-search>=6.3.0
+beautifulsoup4>=4.12.3
+pypdf>=4.3.0
+lxml>=5.2.0
 # ML models
 scikit-learn
-numpy
+numpy<2.0.0
 pandas
 # Optimization
 pymoo

@@ -344,3 +344,285 @@ class PCMCTreeHeatModelTool:
 map_tool = PCMCMapTool()
 web_tool = PCMCWebDataTool()
 heat_tool = PCMCTreeHeatModelTool()
+
+
+# ============================================================
+# Free & Open-Source Live Environmental APIs (No API Keys)
+# ============================================================
+
+class OpenMeteoLiveTool:
+    """Free, keyless weather, river flood discharge, and air quality telemetry via Open-Meteo."""
+
+    def get_weather_and_flood(self, lat: float, lon: float) -> Dict[str, Any]:
+        result: Dict[str, Any] = {
+            "coords": {"lat": lat, "lon": lon},
+            "weather": None,
+            "flood_discharge": None,
+            "source": "Open-Meteo (Free Open-Source API)",
+        }
+        try:
+            with httpx.Client(timeout=6.0) as client:
+                w_res = client.get(
+                    "https://api.open-meteo.com/v1/forecast",
+                    params={
+                        "latitude": lat,
+                        "longitude": lon,
+                        "current": "temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,rain,wind_speed_10m",
+                        "daily": "temperature_2m_max,precipitation_sum,rain_sum",
+                        "forecast_days": 7,
+                        "timezone": "Asia/Kolkata",
+                    },
+                )
+                if w_res.status_code == 200:
+                    data = w_res.json()
+                    cur = data.get("current", {})
+                    daily = data.get("daily", {})
+                    rain_7d = sum(v for v in (daily.get("precipitation_sum") or []) if isinstance(v, (int, float)))
+                    max_temps = [v for v in (daily.get("temperature_2m_max") or []) if isinstance(v, (int, float))]
+                    result["weather"] = {
+                        "temperature_c": cur.get("temperature_2m"),
+                        "apparent_temperature_c": cur.get("apparent_temperature"),
+                        "relative_humidity_pct": cur.get("relative_humidity_2m"),
+                        "current_precipitation_mm": cur.get("precipitation"),
+                        "wind_speed_kmh": cur.get("wind_speed_10m"),
+                        "forecast_7d_precipitation_mm": round(rain_7d, 1),
+                        "forecast_7d_peak_temp_c": round(max(max_temps), 1) if max_temps else None,
+                        "time": cur.get("time"),
+                    }
+        except Exception as exc:
+            logger.debug("Open-Meteo weather fetch failed: %s", exc)
+
+        try:
+            with httpx.Client(timeout=6.0) as client:
+                f_res = client.get(
+                    "https://flood-api.open-meteo.com/v1/flood",
+                    params={
+                        "latitude": lat,
+                        "longitude": lon,
+                        "daily": "river_discharge,river_discharge_max",
+                        "forecast_days": 7,
+                    },
+                )
+                if f_res.status_code == 200:
+                    fdata = f_res.json()
+                    fdaily = fdata.get("daily", {})
+                    discharges = [v for v in (fdaily.get("river_discharge") or []) if isinstance(v, (int, float))]
+                    max_d = [v for v in (fdaily.get("river_discharge_max") or []) if isinstance(v, (int, float))]
+                    result["flood_discharge"] = {
+                        "latest_m3s": round(discharges[0], 2) if discharges else None,
+                        "forecast_7d_peak_m3s": round(max(max_d or discharges), 2) if (max_d or discharges) else None,
+                        "unit": "m³/s",
+                    }
+        except Exception as exc:
+            logger.debug("Open-Meteo flood fetch failed: %s", exc)
+
+        return result
+
+    def get_air_quality(self, lat: float, lon: float) -> Dict[str, Any]:
+        result: Dict[str, Any] = {
+            "coords": {"lat": lat, "lon": lon},
+            "air_quality": None,
+            "source": "Open-Meteo Air Quality API (Free, No Key)",
+        }
+        try:
+            with httpx.Client(timeout=6.0) as client:
+                aq_res = client.get(
+                    "https://air-quality-api.open-meteo.com/v1/air-quality",
+                    params={
+                        "latitude": lat,
+                        "longitude": lon,
+                        "current": "pm10,pm2_5,nitrogen_dioxide,ozone,us_aqi,european_aqi",
+                        "timezone": "Asia/Kolkata",
+                    },
+                )
+                if aq_res.status_code == 200:
+                    cur = aq_res.json().get("current", {})
+                    result["air_quality"] = {
+                        "pm2_5_ugm3": cur.get("pm2_5"),
+                        "pm10_ugm3": cur.get("pm10"),
+                        "no2_ugm3": cur.get("nitrogen_dioxide"),
+                        "ozone_ugm3": cur.get("ozone"),
+                        "us_aqi": cur.get("us_aqi"),
+                        "european_aqi": cur.get("european_aqi"),
+                        "time": cur.get("time"),
+                    }
+        except Exception as exc:
+            logger.debug("Open-Meteo AQI fetch failed: %s", exc)
+        return result
+
+
+open_meteo_tool = OpenMeteoLiveTool()
+
+
+# ============================================================
+# LangChain Tool Registry (100% Free & Open-Source Tools)
+# ============================================================
+
+def _json_dumps(obj: Any) -> str:
+    return json.dumps(obj, default=str, ensure_ascii=False)
+
+
+def build_langchain_tools() -> List[Any]:
+    """Builds and returns all registered free/open-source LangChain tools."""
+    from langchain_core.tools import tool
+
+    @tool
+    def geocode_and_corridor(start_location: str, end_location: str = "") -> str:
+        """Compute PCMC corridor coordinates, elevation, distance (km), UHI severity, and flood vulnerability using local GIS + OpenStreetMap Nominatim."""
+        end_loc = end_location.strip() if end_location and end_location.strip() else start_location
+        return _json_dumps(map_tool.compute_corridor_metrics(start_location, end_loc))
+
+    @tool
+    def live_weather_and_flood(latitude: float, longitude: float) -> str:
+        """Fetch live current weather, 7-day rainfall/heat forecast, and GloFAS river discharge (flood indicator) from the free Open-Meteo API."""
+        return _json_dumps(open_meteo_tool.get_weather_and_flood(latitude, longitude))
+
+    @tool
+    def live_air_quality(latitude: float, longitude: float) -> str:
+        """Fetch live PM2.5, PM10, NO2, Ozone, and US/European AQI from the free Open-Meteo Air Quality API."""
+        return _json_dumps(open_meteo_tool.get_air_quality(latitude, longitude))
+
+    @tool
+    def web_search_internet(query: str, max_results: int = 4, ingest_to_rag: bool = False) -> str:
+        """Search the live internet for free via DuckDuckGo. Optionally ingest top results into the local FAISS RAG vector store."""
+        from .rag_pipeline import get_rag_pipeline, search_duckduckgo
+
+        if ingest_to_rag:
+            return _json_dumps(get_rag_pipeline().ingest_web_search(query, max_results=min(max_results, 5), fetch_full_pages=True))
+        return _json_dumps({"query": query, "results": search_duckduckgo(query, max_results=min(max_results, 8))})
+
+    @tool
+    def fetch_web_document(url: str, ingest_to_rag: bool = True) -> str:
+        """Fetch and parse a public HTML or PDF document from an internet URL and optionally index it into the local FAISS RAG knowledge base."""
+        from .rag_pipeline import fetch_url_content, get_rag_pipeline
+
+        if ingest_to_rag:
+            return _json_dumps(get_rag_pipeline().ingest_url(url, source_type="web_document"))
+        doc = fetch_url_content(url)
+        return _json_dumps({**doc, "text": doc["text"][:3000]})
+
+    @tool
+    def wikipedia_research(topic: str, max_results: int = 2, ingest_to_rag: bool = True) -> str:
+        """Search Wikipedia (free REST API) for urban climate adaptation, hydrology, or green infrastructure concepts and optionally index into RAG."""
+        from .rag_pipeline import get_rag_pipeline, search_wikipedia
+
+        if ingest_to_rag:
+            return _json_dumps(get_rag_pipeline().ingest_wikipedia(topic, max_results=min(max_results, 3)))
+        return _json_dumps({"topic": topic, "articles": search_wikipedia(topic, max_results=min(max_results, 3))})
+
+    @tool
+    def arxiv_research(query: str, max_results: int = 3, ingest_to_rag: bool = True) -> str:
+        """Search open-access arXiv climate, urban heat island, or stormwater papers and optionally index abstracts into the RAG store."""
+        from .rag_pipeline import get_rag_pipeline, search_arxiv
+
+        if ingest_to_rag:
+            return _json_dumps(get_rag_pipeline().ingest_arxiv(query, max_results=min(max_results, 5)))
+        return _json_dumps({"query": query, "papers": search_arxiv(query, max_results=min(max_results, 5))})
+
+    @tool
+    def rag_knowledge_search(query: str, k: int = 4) -> str:
+        """Search the local open-source FAISS RAG vector store (policy rules, historical projects, uploaded files, and fetched internet docs)."""
+        from .rag_pipeline import get_rag_pipeline
+
+        hits = get_rag_pipeline().retrieve(query, k=min(k, 10))
+        return _json_dumps({"query": query, "matches": hits})
+
+    @tool
+    def postgis_sensor_query(latitude: float, longitude: float, limit: int = 5) -> str:
+        """Query the nearest live municipal environmental sensors from PostGIS (environmental.data_points)."""
+        from app.db import query_all
+
+        rows = query_all(
+            """
+            SELECT source, variable, value, unit,
+                   ROUND((ST_Distance(location::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) / 1000.0)::numeric, 2)::float AS distance_km,
+                   recorded_at
+            FROM environmental.data_points
+            ORDER BY ST_Distance(location::geography, ST_SetSRID(ST_MakePoint(%s, %s), 4326)::geography) ASC
+            LIMIT %s
+            """,
+            (longitude, latitude, longitude, latitude, min(limit, 20)),
+        )
+        return _json_dumps({"coords": {"lat": latitude, "lon": longitude}, "sensors": rows})
+
+    @tool
+    def climate_rules_lookup(project_type: str = "road") -> str:
+        """Retrieve PCMC Climate Action Plan compliance rules from PostgreSQL for a project type (road, metro, park, drainage, bridge, water_line)."""
+        from app.db import query_one
+
+        row = query_one(
+            """
+            SELECT rule_name, project_type, min_tree_strip_m::float, min_green_cover_pct::float,
+                   max_impervious_pct::float, max_road_width_m::float,
+                   required_permeable_paving_pct::float AS required_permeable_pct,
+                   min_carbon_offset_t_per_km::float, max_flood_risk_increase_pct::float, notes
+            FROM climate.rules
+            WHERE project_type = %s
+            LIMIT 1
+            """,
+            (project_type.lower().strip(),),
+        )
+        return _json_dumps({"project_type": project_type, "rules": row, "benchmark": web_tool.get_project_benchmark(project_type)})
+
+    @tool
+    def tree_heat_cooling_model(trees_count: int, species_key: str = "neem", ambient_uhi_severity_c: float = 2.5) -> str:
+        """Estimate evapotranspirative urban cooling (°C), canopy area, carbon sequestration, and daily water demand for a tree plantation."""
+        return _json_dumps(heat_tool.compute_heat_mitigation(trees_count, species_key, ambient_uhi_severity_c))
+
+    return [
+        geocode_and_corridor,
+        live_weather_and_flood,
+        live_air_quality,
+        web_search_internet,
+        fetch_web_document,
+        wikipedia_research,
+        arxiv_research,
+        rag_knowledge_search,
+        postgis_sensor_query,
+        climate_rules_lookup,
+        tree_heat_cooling_model,
+    ]
+
+
+_lc_tools_cache: Optional[List[Any]] = None
+
+
+def get_all_langchain_tools() -> List[Any]:
+    global _lc_tools_cache
+    if _lc_tools_cache is None:
+        _lc_tools_cache = build_langchain_tools()
+    return _lc_tools_cache
+
+
+def get_tool_registry_metadata() -> List[Dict[str, Any]]:
+    meta: List[Dict[str, Any]] = []
+    for t in get_all_langchain_tools():
+        schema = {}
+        if getattr(t, "args_schema", None) is not None:
+            try:
+                schema = t.args_schema.model_json_schema()
+            except Exception:
+                schema = getattr(t, "args", {})
+        meta.append(
+            {
+                "name": t.name,
+                "description": t.description,
+                "args_schema": schema,
+                "cost": "free_open_source",
+                "requires_api_key": False,
+            }
+        )
+    return meta
+
+
+def call_tool_by_name(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """Invokes a registered LangChain tool by name and returns parsed JSON output."""
+    tools = {t.name: t for t in get_all_langchain_tools()}
+    if name not in tools:
+        raise KeyError(f"Unknown tool '{name}'. Available tools: {sorted(tools.keys())}")
+    raw = tools[name].invoke(args or {})
+    try:
+        parsed = json.loads(raw) if isinstance(raw, str) else raw
+    except Exception:
+        parsed = raw
+    return {"tool": name, "args": args or {}, "result": parsed}

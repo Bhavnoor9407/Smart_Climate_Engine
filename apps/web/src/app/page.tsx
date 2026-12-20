@@ -8,12 +8,14 @@ import { OfficialChat } from "../components/OfficialChat";
 import { GeospatialMap } from "../components/GeospatialMap";
 import { InfraRequestForm } from "../components/InfraRequestForm";
 import { InfraResultDashboard } from "../components/InfraResultDashboard";
+import { ProjectHistory } from "../components/ProjectHistory";
 import { infraApi, type AnalysisResult, type DesignCandidate } from "../lib/infra-api";
 
 export default function Home() {
   const [activeTab, setActiveTab] = useState<string>("infra");
   const [recentProjects, setRecentProjects] = useState<AnalysisResult[]>([]);
   const [activeProject, setActiveProject] = useState<AnalysisResult | null>(null);
+  const [analyzeMode, setAnalyzeMode] = useState<"new" | "existing">("new");
   const [infraLoading, setInfraLoading] = useState<boolean>(false);
   const [isApproving, setIsApproving] = useState<boolean>(false);
   const [chatInitialPrompt, setChatInitialPrompt] = useState<string | null>(null);
@@ -25,6 +27,7 @@ export default function Home() {
         if (res.data && res.data.length > 0) {
           setRecentProjects(res.data);
           setActiveProject(res.data[0]);
+          setAnalyzeMode("existing");
         }
       })
       .catch((err) => {
@@ -35,10 +38,18 @@ export default function Home() {
   const handleProjectResult = (result: AnalysisResult) => {
     if (result && result.success) {
       setActiveProject(result);
-      setRecentProjects((prev) => [
-        result,
-        ...prev.filter((p) => p.request_id !== result.request_id),
-      ]);
+      setAnalyzeMode("existing");
+      infraApi
+        .listRequests()
+        .then((res) => {
+          if (res.data) setRecentProjects(res.data);
+        })
+        .catch(() => {
+          setRecentProjects((prev) => [
+            result,
+            ...prev.filter((p) => p.request_id !== result.request_id),
+          ]);
+        });
     }
   };
 
@@ -69,6 +80,32 @@ export default function Home() {
     }
   };
 
+  const handleDeleteProject = async (requestId: string) => {
+    try {
+      await infraApi.deleteRequest(requestId);
+      setRecentProjects((prev) => {
+        const next = prev.filter((p) => p.request_id !== requestId);
+        if (activeProject?.request_id === requestId) {
+          const fallback = next[0] || null;
+          setActiveProject(fallback);
+          if (!fallback) setAnalyzeMode("new");
+        }
+        return next;
+      });
+    } catch (err) {
+      console.error("Failed to delete request:", err);
+    }
+  };
+
+  const handleRefreshProjects = () => {
+    infraApi
+      .listRequests()
+      .then((res) => {
+        if (res.data) setRecentProjects(res.data);
+      })
+      .catch(() => {});
+  };
+
   const handleNavigateToChat = (query: string) => {
     setChatInitialPrompt(query);
     setActiveTab("chat");
@@ -87,18 +124,26 @@ export default function Home() {
         {activeTab === "infra" && (
           <div className="space-y-5">
             <InfraRequestForm
+              mode={analyzeMode}
+              onModeChange={setAnalyzeMode}
+              activeProject={activeProject}
               onResult={handleProjectResult}
               recentProjects={recentProjects}
-              activeProjectId={activeProject?.request_id}
-              onSelectProject={setActiveProject}
+              onSelectProject={(proj) => {
+                setActiveProject(proj);
+                setAnalyzeMode("existing");
+              }}
+              onRefreshProjects={handleRefreshProjects}
               isLoading={infraLoading}
               setIsLoading={setInfraLoading}
             />
-            <InfraResultDashboard
-              result={activeProject}
-              onApprove={handleApprove}
-              isApproving={isApproving}
-            />
+            {analyzeMode === "existing" && (
+              <InfraResultDashboard
+                result={activeProject}
+                onApprove={handleApprove}
+                isApproving={isApproving}
+              />
+            )}
           </div>
         )}
 
@@ -128,6 +173,20 @@ export default function Home() {
             activeProject={activeProject}
             initialPrompt={chatInitialPrompt}
             onClearInitialPrompt={() => setChatInitialPrompt(null)}
+          />
+        )}
+
+        {activeTab === "history" && (
+          <ProjectHistory
+            recentProjects={recentProjects}
+            activeProjectId={activeProject?.request_id}
+            onSelectProject={(proj) => {
+              setActiveProject(proj);
+              setAnalyzeMode("existing");
+              setActiveTab("infra");
+            }}
+            onDeleteProject={handleDeleteProject}
+            onRefreshProjects={handleRefreshProjects}
           />
         )}
       </main>

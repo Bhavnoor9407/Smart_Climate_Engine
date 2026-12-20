@@ -76,6 +76,8 @@ def generate_candidates(
     tree_strip_width_m: Optional[float] = None,
     permeable_paving_pct: Optional[float] = None,
     tree_species: Optional[str] = None,
+    area_hectares: Optional[float] = None,
+    spatial_form: str = "corridor",
 ) -> List[dict]:
     """
     Generate 3-4 Pareto-optimal design candidates ranked by weighted multi-objective score.
@@ -332,7 +334,7 @@ def generate_candidates(
                 }
             )
 
-    else:  # water_line
+    elif project_type == "water_line":
         sp = _find_species(catalog, tree_species or "neem")
         for label, perm, strip in [
             ("Permeable Reinstatement & Green Trench", 40.0, 1.5),
@@ -351,6 +353,81 @@ def generate_candidates(
                     "tree_species_id": sp["db_id"] if res["trees_count"] > 0 else None,
                     "tree_strip_width_m": strip,
                     "score": score,
+                    **res,
+                }
+            )
+
+    else:
+        # Broad approach for any infrastructure/campus/corridor/ecological/custom project
+        sp = _find_species(catalog, tree_species)
+        inferred_form = (
+            "site"
+            if project_type in ("campus", "ecological") or spatial_form == "site"
+            else "corridor"
+        )
+        eff_area = float(area_hectares or 2.5)
+        base_strip = float(tree_strip_width_m) if tree_strip_width_m is not None else (2.0 if green_infra_requested else 0.0)
+        base_perm = float(permeable_paving_pct) if permeable_paving_pct is not None else 25.0
+
+        variants = [
+            {
+                "title": "Climate-Resilient Integrated Design",
+                "strip": max(base_strip, 2.5) if green_infra_requested else base_strip,
+                "perm": min(60.0, max(base_perm, 35.0)),
+                "intensity": 1.0,
+            },
+            {
+                "title": "Balanced Standard & Green Retrofit",
+                "strip": base_strip,
+                "perm": base_perm,
+                "intensity": 0.9,
+            },
+            {
+                "title": "Cost-Optimized Phased Implementation",
+                "strip": max(1.0, base_strip * 0.75) if base_strip > 0 else 0.0,
+                "perm": max(15.0, base_perm * 0.8),
+                "intensity": 0.7,
+            },
+        ]
+
+        for v in variants:
+            res = estimator.estimate_general(
+                spatial_form=inferred_form,
+                length_km=length_km,
+                area_hectares=eff_area,
+                tree_strip_width_m=v["strip"],
+                tree_cost_per_sapling=sp["cost_per_sapling"],
+                mature_canopy_radius_m=sp["canopy_radius_m"],
+                co2_kg_per_yr=sp["co2_kg_yr"],
+                heat_reduction_factor=sp["heat_factor"],
+                permeable_paving_pct=v["perm"],
+                capex_intensity=v["intensity"],
+                budget_crores=budget_crores,
+            )
+            cost_norm = max(0.0, 1.0 - res["estimated_cost_crores"] / max(1.0, budget_crores))
+            heat_norm = min(1.0, res["heat_reduction_c"] / 2.4)
+            traffic_norm = min(1.0, res["traffic_change_pct"] / 30.0)
+            flood_norm = min(1.0, abs(res["flood_risk_change_pct"]) / 15.0)
+            score = round(
+                priority_cost * cost_norm
+                + priority_heat * heat_norm
+                + priority_traffic * traffic_norm
+                + priority_flood * flood_norm,
+                3,
+            )
+            candidates.append(
+                {
+                    "design_title": v["title"],
+                    "tree_species": sp["name"] if res["trees_count"] > 0 else "None",
+                    "tree_species_id": sp["db_id"] if res["trees_count"] > 0 else None,
+                    "tree_strip_width_m": v["strip"],
+                    "permeable_paving_pct": v["perm"],
+                    "area_hectares": eff_area if inferred_form == "site" else None,
+                    "score": score,
+                    "cost_score": round(cost_norm, 3),
+                    "heat_score": round(heat_norm, 3),
+                    "traffic_score": round(traffic_norm, 3),
+                    "flood_score": round(flood_norm, 3),
                     **res,
                 }
             )

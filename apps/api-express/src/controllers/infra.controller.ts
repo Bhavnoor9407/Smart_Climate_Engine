@@ -105,6 +105,20 @@ export async function analyzeInfraRequest(req: Request, res: Response): Promise<
   try {
     await client.query("BEGIN");
 
+    // Avoid duplicate clutter when re-running an identical unapproved proposal
+    await client.query(
+      `DELETE FROM projects.requests
+       WHERE status != 'approved'
+         AND LOWER(COALESCE(location_description, '')) = LOWER($1)
+         AND project_type = $2
+         AND COALESCE(budget_crores, -1) = COALESCE($3::numeric, -1)`,
+      [
+        parsed.location_description || loc.corridor || "PCMC Area",
+        parsed.project_type || "road",
+        parsed.budget_crores ?? null,
+      ],
+    );
+
     const reqInsert = await client.query(
       `INSERT INTO projects.requests (
         officer_name, officer_email, raw_request, project_type, location_description,
@@ -324,6 +338,17 @@ export async function approveInfraRequest(req: Request, res: Response): Promise<
   } finally {
     client.release();
   }
+}
+
+/**
+ * DELETE /api/v1/infra/requests/:id
+ */
+export async function deleteInfraRequest(req: Request, res: Response): Promise<void> {
+  const { id } = req.params;
+  await pool.query(`DELETE FROM decisions.chosen WHERE request_id = $1`, [id]);
+  const del = await pool.query(`DELETE FROM projects.requests WHERE id = $1 RETURNING id`, [id]);
+  if (del.rowCount === 0) throw new AppError(404, "Project request not found");
+  res.json({ success: true, id });
 }
 
 /**

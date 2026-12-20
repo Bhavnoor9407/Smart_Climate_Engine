@@ -73,4 +73,5 @@ tmp.json
 *.tmp
 scratch/
 uploads/
+apps/ml-service/data/
 

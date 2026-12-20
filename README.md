@@ -83,35 +83,51 @@ Municipal official call   Nugen AI plain-language     Multi-objective Pareto
 
 ---
 
+## 📚 Documentation
+
+| Document | Audience & Purpose |
+|---|---|
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Developer onboarding, local setup, **"Where do I edit if I want to...?"** lookup, PR checklist, and known bugs/gotchas |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System diagram, active vs. legacy pipelines, end-to-end request flows, PostGIS ER diagram, and env vars |
+| [docs/MODULES.md](docs/MODULES.md) | Complete file-by-file and function-by-function reference across DB, Express, FastAPI, and Next.js |
+| [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | All 29 Express routes + all FastAPI routes (with Live vs. Legacy vs. Stub status flags) |
+
+---
+
 ## 🏗 Monorepo Architecture
 
 ```
 smart-climate-engine/
 ├── apps/
-│   ├── web/                     # Next.js 16 Web Dashboard (React 19, Tailwind CSS, Recharts)
-│   │   ├── src/app/             # App Router (page.tsx, layout.tsx, globals.css)
-│   │   ├── src/components/      # Interactive components (Matrix, Simulator, GIS Map, Nugen AI)
-│   │   ├── src/lib/             # API client and TypeScript models
+│   ├── web/                     # Next.js 16 Dashboard (React 19, Tailwind v4, Leaflet, Recharts)
+│   │   ├── src/app/             # App Router shell (page.tsx, layout.tsx, globals.css)
+│   │   ├── src/components/      # 9 UI modules (Form, Dashboard, Matrix, Simulator, Map, Chat, History)
+│   │   ├── src/lib/             # Express API clients (api.ts, infra-api.ts) & types
 │   │   └── Dockerfile           # Multi-stage Docker build
 │   │
 │   ├── api-express/             # Node.js + Express API Gateway (TypeScript)
-│   │   ├── src/controllers/     # REST controllers (scenarios, environmental, recommendations)
-│   │   ├── src/db/              # PostgreSQL + PostGIS connection pooling
-│   │   ├── src/config/          # Redis client and Zod env validation
+│   │   ├── src/controllers/     # 7 REST controllers (infra, chat, files, environmental, scenarios, recommendations, health)
+│   │   ├── src/routes/          # Central router (29 routes)
+│   │   ├── src/db/              # PostgreSQL + PostGIS connection pool
+│   │   ├── src/config/          # Redis client, Pino logger, Zod env validation
 │   │   └── Dockerfile           # Multi-stage Docker build
 │   │
-│   └── ml-service/              # Python FastAPI Decision Engine
-│       ├── app/api/routes/      # Endpoints (simulation, optimization, risk analysis, decision pipeline)
-│       ├── app/services/        # Optimization algorithms, hydrologic models, Nugen AI logic
-│       ├── app/repositories/    # Environmental datasets & spatial models
+│   └── ml-service/              # Python FastAPI Decision & AI Engine
+│       ├── app/api/routes/      # 11 route modules (PCMC infra, RAG/tools/agent, decision chat, legacy /internal/*)
+│       ├── app/services/        # 17 service modules (LangGraph, estimator, optimizer, FAISS RAG, LLM provider, etc.)
+│       ├── app/schemas/         # Pydantic request/response models
+│       ├── app/repositories/    # Environmental data repository
 │       └── Dockerfile           # Multi-stage Docker build with geospatial libs
 │
-├── infra/
-│   └── db/init/01_init.sql      # PostGIS schema definition & Pune / PCMC seed data
+├── infra/db/init/
+│   ├── 01_init.sql              # PostGIS extensions, base schemas & Pune/PCMC flood case study seed
+│   └── 02_pcmc_infra.sql        # PCMC infrastructure tables, views, tree species, climate rules & history seed
 │
+├── docs/                        # Architecture, Module/Function Reference, and API Reference
 ├── docker-compose.yml           # Unified orchestration for all 5 services
 ├── .env.example                 # Environment configuration template
-└── README.md                    # Project documentation
+├── CONTRIBUTING.md              # Contributor guide & known quirks
+└── README.md                    # Project overview
 ```
 
 ---
@@ -151,7 +167,7 @@ All 5 containers (`sce-db`, `sce-redis`, `sce-ml-service`, `sce-api-express`, an
 | **Web Dashboard** | Next.js 16 · React 19 | `3000` | [http://localhost:3000](http://localhost:3000) | `http://localhost:3000` |
 | **API Gateway** | Express · TypeScript | `4000` | [http://localhost:4000](http://localhost:4000) | [http://localhost:4000/health](http://localhost:4000/health) |
 | **Decision Engine** | Python 3.11 · FastAPI | `8000` | [http://localhost:8000/docs](http://localhost:8000/docs) (Swagger) | [http://localhost:8000/health](http://localhost:8000/health) |
-| **Spatial Database** | PostGIS 16 · PostgreSQL | `5432` | `localhost:5432` (`climate_db`) | `pg_isready` |
+| **Spatial Database** | PostGIS 16 · PostgreSQL | `5433` (host) / `5432` (container) | `localhost:5433` (`climate_db`) | `pg_isready` |
 | **Cache & Queue** | Redis 7 Alpine | `6379` | `localhost:6379` | `redis-cli ping` |
 
 ---
@@ -189,34 +205,24 @@ Navigate to `http://localhost:3000`.
 
 ## 📡 API Specification
 
-### Express API Gateway (`http://localhost:4000`)
-- `GET /health` – Health status of Gateway, DB, and Redis
-- `POST /api/v1/infra/analyze` – **PCMC Infrastructure Decision Intelligence**: NL request analysis, LangGraph workflow, Pareto optimization, and AI brief
-- `POST /api/v1/infra/parse` – Extract structured municipal parameters from free-text requests
-- `POST /api/v1/infra/simulate` – Multi-objective simulation with weight controls (flood, heat, traffic, cost)
-- `GET /api/v1/infra/tree-species` – Catalog of PCMC-suitable tree species with canopy, heat, and carbon factors
-- `GET /api/v1/infra/climate-rules/:projectType` – PCMC Climate Action Plan rules per project type
-- `GET /api/v1/environmental/data` – Query spatial data points with bounding box/radius
-- `GET /api/v1/environmental/summary` – Statistical aggregations across variables
-- `GET /api/v1/scenarios` – List municipal scenarios
-- `POST /api/v1/scenarios` – Create a new scenario
-- `POST /api/v1/scenarios/:id/simulate` – Execute simulation against Python ML engine
-- `GET /api/v1/recommendations` – Retrieve AI-generated decision recommendations
-- `POST /api/v1/recommendations/generate` – Trigger multi-objective optimization with Nugen AI reasoning
-- `POST /api/v1/decision/pipeline` – Complete 6-stage end-to-end decision intelligence loop
+For the complete list of all **29 Express routes** and all **FastAPI routes** (including RAG, tools, research agent, and legacy/stub flags), see **[docs/API_REFERENCE.md](docs/API_REFERENCE.md)**.
 
-### Python Decision Engine (`http://localhost:8000`)
+### Key Express API Gateway Routes (`http://localhost:4000`)
+- `GET /health` – Health status of Gateway, DB, and Redis
+- `POST /api/v1/infra/analyze` – **PCMC Infrastructure Decision Intelligence**: NL request analysis, 6-stage LangGraph workflow, weighted multi-objective optimization, and DB persistence
+- `POST /api/v1/infra/simulate` – Interactive parametric simulation with priority weight controls
+- `GET /api/v1/infra/requests` · `POST /api/v1/infra/requests/:id/approve` · `DELETE /api/v1/infra/requests/:id` – Proposal history & human-in-the-loop approval
+- `GET /api/v1/infra/historical` · `GET /api/v1/infra/tree-species` · `GET /api/v1/infra/climate-rules/:projectType` – Baseline catalog & municipal rules
+- `POST /api/v1/chat` – DB, RAG & LangGraph-agent decision assistant (Ollama primary, optional legacy Nugen AI & deterministic fallback)
+- `POST /api/v1/files/upload` · `GET /api/v1/files` · `DELETE /api/v1/files/:id` – Attachment upload & metadata inspection
+- `GET /api/v1/environmental/data` – Query spatial data points (supports `lat`/`lng`/`radius_km` filter)
+
+### Key Python Decision Engine Routes (`http://localhost:8000`)
 - `GET /health` – ML service healthcheck
-- `POST /api/v1/infra/analyze` – Full 6-stage PCMC LangGraph decision pipeline
-- `POST /api/v1/infra/parse` – Rule-based NLP entity extractor (budget, deadline, dimensions, green flags)
-- `POST /api/v1/infra/simulate` – Parametric multi-objective simulation & Pareto optimization
-- `GET /api/v1/infra/tree-species` – Tree species catalog
-- `GET /api/v1/infra/climate-rules/{project_type}` – Municipal climate constraints
-- `POST /scenario-engine/simulate` – Hydrologic physics & intervention simulation
-- `POST /optimization/recommend` – Multi-objective trade-off scoring and Nugen AI explanation
-- `POST /api/v1/decision/pipeline` – Full decision loop pipeline
-- `POST /internal/query/understand` – NLP query understanding
-- `POST /internal/risk-analysis/analyze` – Multi-hazard risk level assessment
+- `POST /api/v1/infra/analyze` · `POST /api/v1/infra/parse` · `POST /api/v1/infra/simulate` – PCMC LangGraph pipeline, NLP parser & simulator
+- `POST /api/v1/agent/research` – Multi-tool LangGraph climate research & RAG agent (direct on `:8000`)
+- `GET /api/v1/rag/status` · `POST /api/v1/rag/query` · `POST /api/v1/rag/ingest/*` – Persistent FAISS/FastEmbed RAG engine
+- `GET /api/v1/tools` · `POST /api/v1/tools/call` – 11-tool LangChain registry (Open-Meteo, Nominatim, PostGIS, DuckDuckGo, Wikipedia, arXiv)
 - `GET /docs` – Interactive OpenAPI Swagger documentation
 
 ---

@@ -23,9 +23,41 @@ class DocumentAnalysisResponse(BaseModel):
     climate_indicators: Dict[str, Any] = Field(default_factory=dict)
     extracted_features: List[str] = Field(default_factory=list)
     spatial_metadata: Optional[Dict[str, Any]] = None
+    rag_indexed: bool = False
+    rag_source_id: Optional[str] = None
 
 
 class DocumentIntelligenceService:
+    def _index_in_rag(self, req: DocumentAnalysisRequest, resp: DocumentAnalysisResponse, snippet: str) -> DocumentAnalysisResponse:
+        """Indexes analyzed document summary and readable text snippet into the open-source RAG store."""
+        try:
+            from .rag_pipeline import get_rag_pipeline
+
+            parts = [
+                f"Uploaded Document: {req.original_name}",
+                f"Type: {resp.document_type}",
+                f"Region: {req.region or 'PCMC Municipal Area'}",
+                f"Summary: {resp.summary}",
+            ]
+            # Avoid indexing raw binary PDF bytes; only include printable text snippets
+            if snippet and resp.document_type not in ("pdf_document", "spreadsheet"):
+                printable = "".join(ch if ch.isprintable() or ch in "\n\t" else " " for ch in snippet)
+                if len(printable.strip()) >= 30:
+                    parts.append(f"Content Excerpt:\n{printable[:12000]}")
+            rec = get_rag_pipeline().ingest_text(
+                text="\n".join(parts),
+                title=req.original_name,
+                source_type="uploaded_document",
+                url=f"upload://{req.original_name}",
+                extra_metadata={"region": req.region or "PCMC Municipal Area", "document_type": resp.document_type},
+                source_key=f"upload:{req.original_name}",
+            )
+            resp.rag_indexed = True
+            resp.rag_source_id = rec.get("source_id")
+        except Exception:
+            resp.rag_indexed = False
+        return resp
+
     def analyze_document(self, request: DocumentAnalysisRequest) -> DocumentAnalysisResponse:
         name = request.original_name.lower()
         ext = os.path.splitext(name)[1].lower()
@@ -33,33 +65,32 @@ class DocumentIntelligenceService:
         snippet = request.content_snippet or ""
 
         if ext in [".geojson", ".json", ".kml"] or "geo" in (request.mime_type or ""):
-            return self._analyze_geospatial(request, snippet, size_kb)
-
-        if ext == ".csv" or "csv" in (request.mime_type or ""):
-            return self._analyze_tabular_csv(request, snippet, size_kb)
-
-        if ext == ".pdf" or "pdf" in (request.mime_type or ""):
-            return DocumentAnalysisResponse(
+            resp = self._analyze_geospatial(request, snippet, size_kb)
+        elif ext == ".csv" or "csv" in (request.mime_type or ""):
+            resp = self._analyze_tabular_csv(request, snippet, size_kb)
+        elif ext == ".pdf" or "pdf" in (request.mime_type or ""):
+            resp = DocumentAnalysisResponse(
                 document_type="pdf_document",
                 summary=f"PDF document '{request.original_name}' ({size_kb:.1f} KB) registered for {request.region}.",
                 climate_indicators={"size_kb": round(size_kb, 1)},
                 extracted_features=["Registered PDF Policy/DPR Document"],
             )
-
-        if ext in [".xlsx", ".xls"] or "spreadsheet" in (request.mime_type or ""):
-            return DocumentAnalysisResponse(
+        elif ext in [".xlsx", ".xls"] or "spreadsheet" in (request.mime_type or ""):
+            resp = DocumentAnalysisResponse(
                 document_type="spreadsheet",
                 summary=f"Spreadsheet '{request.original_name}' ({size_kb:.1f} KB) registered for {request.region}.",
                 climate_indicators={"size_kb": round(size_kb, 1)},
                 extracted_features=["Registered Tabular Workbook"],
             )
+        else:
+            resp = DocumentAnalysisResponse(
+                document_type="environmental_asset",
+                summary=f"File '{request.original_name}' ({size_kb:.1f} KB) registered for {request.region}.",
+                climate_indicators={"size_kb": round(size_kb, 1)},
+                extracted_features=["General Document Ingestion"],
+            )
 
-        return DocumentAnalysisResponse(
-            document_type="environmental_asset",
-            summary=f"File '{request.original_name}' ({size_kb:.1f} KB) registered for {request.region}.",
-            climate_indicators={"size_kb": round(size_kb, 1)},
-            extracted_features=["General Document Ingestion"],
-        )
+        return self._index_in_rag(request, resp, snippet)
 
     def _analyze_geospatial(self, req: DocumentAnalysisRequest, snippet: str, size_kb: float) -> DocumentAnalysisResponse:
         feature_count = 0

@@ -110,10 +110,13 @@ body {
   color: var(--notion-text);
   border: 1px solid var(--notion-border);
   border-radius: 6px;
-  transition: background 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease;
   cursor: pointer;
 }
-.btn-quiet:hover:not(:disabled) { background: var(--notion-hover); }
+.btn-quiet:hover:not(:disabled) {
+  background: var(--notion-hover);
+  border-color: color-mix(in srgb, var(--notion-secondary) 45%, transparent);
+}
 .btn-quiet:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .field {
@@ -137,20 +140,59 @@ body {
   color: var(--notion-secondary);
   border-radius: 6px;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .nav-item:hover {
   color: var(--notion-text);
-  background: color-mix(in srgb, var(--notion-text) 5%, transparent);
+  background: var(--notion-hover);
 }
 .nav-item-active {
-  color: var(--notion-text);
-  background: var(--notion-hover);
-  font-weight: 500;
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
 }
 
 input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
   accent-color: var(--accent);
-  height: 2px;
+  height: 20px;
+}
+
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  background: color-mix(in srgb, var(--notion-secondary) 32%, transparent);
+  border-radius: 9999px;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--accent);
+  border: 2px solid var(--notion-bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  margin-top: -5px;
+  cursor: pointer;
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  background: color-mix(in srgb, var(--notion-secondary) 32%, transparent);
+  border-radius: 9999px;
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  background: var(--accent);
+  border: 2px solid var(--notion-bg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  cursor: pointer;
 }
 
 input[type="checkbox"] {
