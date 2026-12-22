@@ -47,6 +47,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 COPY --from=builder --chown=express:nodejs /app/dist ./dist
+RUN mkdir -p /app/uploads && chown -R express:nodejs /app/uploads
 
 USER express
 EXPOSE 4000

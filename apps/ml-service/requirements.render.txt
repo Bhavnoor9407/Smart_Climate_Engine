@@ -1,0 +1,25 @@
+# Slim production requirements for 512 MB free-tier hosts (e.g. Render)
+# Drops unused deps (spacy, pymoo, pandas, asyncpg) and optional heavy RAG deps (fastembed, faiss-cpu).
+# Pair with EMBEDDING_PROVIDER=tfidf and LLM_PROVIDER=none.
+fastapi
+uvicorn[standard]
+pydantic-settings
+httpx
+# LangChain + LangGraph
+langchain==0.2.16
+langchain-community==0.2.16
+langchain-core==0.2.39
+langgraph==0.2.28
+# Web/PDF ingestion + TF-IDF RAG fallback
+duckduckgo-search>=6.3.0
+beautifulsoup4>=4.12.3
+pypdf>=4.3.0
+lxml>=5.2.0
+scikit-learn
+numpy<2.0.0
+# DB (binary wheel — no libpq-dev/gcc needed)
+psycopg2-binary
+# Utilities
+python-dotenv
+aiohttp
+requests
