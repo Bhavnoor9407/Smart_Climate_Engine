@@ -51,7 +51,7 @@ export async function handleChatMessage(req: Request, res: Response): Promise<vo
         uploaded_files_context: fileNames,
         active_project,
       }),
-      signal: AbortSignal.timeout(15000),
+      signal: AbortSignal.timeout(45000),
     });
   } catch (err: any) {
     throw new AppError(502, `ML Chat service unavailable: ${err.message}`);

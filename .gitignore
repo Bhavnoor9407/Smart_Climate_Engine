@@ -41,6 +41,7 @@ coverage.xml
 .env
 .env.local
 .env.*.local
+.env.docker.bak
 *.pem
 *.key
 
@@ -75,3 +76,4 @@ scratch/
 uploads/
 apps/ml-service/data/
 
+.neon

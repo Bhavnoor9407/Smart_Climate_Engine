@@ -36,6 +36,11 @@ import {
 
 const router = Router();
 
+// ---- Lightweight Keep-Alive Ping (no DB/Redis calls) ----
+router.get("/ping", (_req: Request, res: Response) => {
+  res.status(200).send("ok");
+});
+
 // ---- Health Check ----
 router.get("/health", getHealth);
 
