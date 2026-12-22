@@ -98,17 +98,18 @@ class PCMCNLPParser:
         return "PCMC Area", None, None
     
     def _extract_budget(self, text: str) -> Optional[float]:
-        # Match: Rs. 25 Cr / ₹25 crore / 25 cr / INR 25 crore
+        # Prefer explicit currency units; normalize lakh amounts to crores.
         patterns = [
-            r'(?:rs\.?|₹|inr)\s*(\d+(?:\.\d+)?)\s*(?:cr(?:ore)?s?|lac(?:h)?s?)',
-            r'(\d+(?:\.\d+)?)\s*(?:cr(?:ore)?s?)\s*(?:budget|rupees|rs)?',
-            r'budget\s+(?:of|is|=)?\s*(?:rs\.?|₹)?\s*(\d+(?:\.\d+)?)\s*(?:cr(?:ore)?s?)?',
+            r'(?:rs\.?|₹|inr)\s*(\d+(?:\.\d+)?)\s*(?P<unit>cr(?:ore)?s?|la(?:kh|c(?:h)?)s?)\b',
+            r'(\d+(?:\.\d+)?)\s*(?P<unit>cr(?:ore)?s?|la(?:kh|c(?:h)?)s?)\b',
+            r'budget\s+(?:of|is|=)?\s*(?:rs\.?|₹|inr)?\s*(\d+(?:\.\d+)?)',
         ]
         for pat in patterns:
             m = re.search(pat, text, re.I)
             if m:
                 val = float(m.group(1))
-                return val
+                unit = m.groupdict().get("unit")
+                return val / 100 if unit and unit.lower().startswith("la") else val
         return None
     
     def _extract_deadline(self, text: str) -> Optional[int]:
