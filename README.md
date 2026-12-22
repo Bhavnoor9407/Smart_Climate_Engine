@@ -11,6 +11,14 @@
 
 ---
 
+## 🌐 Live Demo
+
+- **Web App:** [https://smart-climate-engine.vercel.app/](https://smart-climate-engine.vercel.app/)
+- *Note: Hosted on free-tier services (Vercel, Render, Neon, Upstash). The first request after idle periods may take ~50 seconds to wake up.*
+- For local development and contributing, use `docker-compose.yml` (no cloud accounts required). See [docs/DEPLOY_FREE_TIER.md](docs/DEPLOY_FREE_TIER.md) if you want to self-host on free tiers.
+
+---
+
 ## 📌 Executive Summary
 
 Governments and industries collect enormous volumes of environmental data (weather forecasts, air quality, water levels, satellite land-use, infrastructure maps). **Data collection is not the bottleneck.**
