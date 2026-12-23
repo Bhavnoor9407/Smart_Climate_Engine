@@ -13,6 +13,14 @@
 
 ## 🌐 Live Demo
 
+**60-second narrated project demo: Better infrastructure. Smaller footprint.**
+
+[![Watch the Smart Climate Engine walkthrough](docs/Smart_Climate_Engine_preview.gif)](docs/Smart_Climate_Engine_demo.mp4)
+
+[Watch the full demo with Indian-English narration (MP4)](docs/Smart_Climate_Engine_demo.mp4). Explore an illustrative ₹6 crore PCMC road scenario, balancing construction cost, runoff, urban cooling, and mobility using the repository’s decision model. The numbers are simulated estimates, not measured field outcomes or municipal approvals.
+
+Want to help build affordable, environmentally sustainable infrastructure? Browse the [open issues](https://github.com/onkardongare/Smart_Climate_Engine/issues) and [contributor guide](CONTRIBUTING.md).
+
 - **Web App:** [https://smart-climate-engine.vercel.app/](https://smart-climate-engine.vercel.app/)
 - *Note: Hosted on free-tier services (Vercel, Render, Neon, Upstash). The first request after idle periods may take ~50 seconds to wake up.*
 - For local development and contributing, use `docker-compose.yml` (no cloud accounts required). See [docs/DEPLOY_FREE_TIER.md](docs/DEPLOY_FREE_TIER.md) if you want to self-host on free tiers.
