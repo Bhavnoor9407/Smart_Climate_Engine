@@ -2,6 +2,7 @@
 PCMC Multi-Objective Optimizer
 Generates Pareto-optimal design candidates calibrated with infrastructure.tree_species from PostgreSQL.
 """
+import math
 from typing import Any, Dict, List, Optional
 from app.db import query_all
 from .pcmc_estimator import get_estimator
@@ -82,6 +83,10 @@ def generate_candidates(
     """
     Generate 3-4 Pareto-optimal design candidates ranked by weighted multi-objective score.
     """
+    if project_type == "park" and area_hectares is not None:
+        if not math.isfinite(area_hectares) or area_hectares <= 0:
+            raise ValueError("area_hectares must be a positive finite number")
+
     estimator = get_estimator()
     catalog = load_tree_species_catalog()
     candidates: List[dict] = []
@@ -286,7 +291,13 @@ def generate_candidates(
 
     elif project_type == "park":
         sp = _find_species(catalog, tree_species or "banyan")
-        for ha, label in [(1.5, "Compact Neighborhood Biodiversity Park"), (2.5, "Integrated Sponge & Canopy Park"), (3.5, "Regional Ecological Retention Oasis")]:
+        designs = [
+            (1.5, "Compact Neighborhood Biodiversity Park"),
+            (2.5, "Integrated Sponge & Canopy Park"),
+            (3.5, "Regional Ecological Retention Oasis"),
+        ]
+        for default_ha, label in designs:
+            ha = default_ha if area_hectares is None else area_hectares * (default_ha / 3.5)
             result = estimator.estimate_park(ha, budget_crores)
             if budget_crores and result["estimated_cost_crores"] > budget_crores * 1.2:
                 continue
