@@ -98,6 +98,8 @@ class PCMCNLPParser:
         return "PCMC Area", None, None
     
     def _extract_budget(self, text: str) -> Optional[float]:
+        # Keep numeric groups together so a unit cannot match just the last group.
+        text = re.sub(r'(?<=\d)(?:\s*,)+\s*(?=\d)', lambda m: ',' * m[0].count(','), text)
         amount = r'(?<![\d,.])(\d+(?:,+\d+)*(?:\.\d+)?)(?!\d|[.,]+\d)'
         currency = r'(?:rs\.?|₹|inr)'
         unit = r'(?P<unit>cr(?:ore)?s?|la(?:kh|c(?:h)?)s?|rupees?)\b'

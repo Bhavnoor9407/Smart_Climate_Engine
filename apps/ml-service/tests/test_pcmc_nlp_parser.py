@@ -17,6 +17,12 @@ class TestPCMCBudgetParsing(unittest.TestCase):
             ("budget of 50", 50.0),
             ("budget INR 1,500 crore", 1500.0),
             ("budget 1,00,000 rupees", 0.01),
+            ("budget INR 1, 500 crore", 1500.0),
+            ("budget 1, 00, 000 rupees", 0.01),
+            ("budget 1 ,234 , 567.50 lakh", 12345.675),
+            ("budget 1, 23 crore", None),
+            ("budget 1, , 500 crore", None),
+            ("budget 12, 34, 5678 rupees", None),
             ("₹12,34,567.50 lakh", 12345.675),
             ("budget 1,234,567.50", 1234567.5),
             ("Rs. 250000 rupees", 0.025),
@@ -24,6 +30,7 @@ class TestPCMCBudgetParsing(unittest.TestCase):
             ("budget 1,,500 crore", None),
             ("budget 12,34,5678", None),
             ("budget of 50, preferably lower", 50.0),
+            ("for parks, 50 crore", 50.0),
             ("no monetary amount", None),
         ]
         parser = PCMCNLPParser()
