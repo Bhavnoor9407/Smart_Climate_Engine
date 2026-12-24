@@ -30,6 +30,8 @@ class TestPCMCBudgetParsing(unittest.TestCase):
             ("budget 1,,500 crore", None),
             ("budget 12,34,5678", None),
             ("budget of 50, preferably lower", 50.0),
+            ("budget of 50, 12 months", 50.0),
+            ("budget 50, 200 trees", 50.0),
             ("for parks, 50 crore", 50.0),
             ("no monetary amount", None),
         ]
