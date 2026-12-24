@@ -36,3 +36,57 @@ class TestPCMCBudgetParsing(unittest.TestCase):
                     self.assertAlmostEqual(parsed.budget_crores, expected)
                 self.assertEqual(parsed.project_type, "road")
                 self.assertEqual(parsed.location_description, "Wakad")
+
+
+class TestPCMCWidthParsing(unittest.TestCase):
+    def test_deadline_months_are_not_read_as_width(self):
+        parser = PCMCNLPParser()
+        parsed = parser.parse("Widen Wakad road within 12 months")
+        self.assertIsNone(parsed.road_width_target_m)
+        self.assertEqual(parsed.deadline_months, 12)
+
+    def test_explicit_width_wins_over_deadline_months(self):
+        parser = PCMCNLPParser()
+        parsed = parser.parse("Widen Wakad road within 12 months to 8 m wide")
+        self.assertEqual(parsed.road_width_target_m, 8.0)
+        self.assertEqual(parsed.deadline_months, 12)
+
+    def test_valid_width_phrases(self):
+        cases = [
+            ("Widen Wakad road to 8 m wide", 8.0),
+            ("Widen Wakad road to 8m wide", 8.0),
+            ("Widen Wakad road to 8 meters wide", 8.0),
+            ("Widen Wakad road to 8 metres wide", 8.0),
+            ("Widen Wakad road to 8.5 m wide", 8.5),
+            ("Widen Wakad road with a width of 8 m", 8.0),
+            ("Widen Wakad road width to 8 meters", 8.0),
+            ("Widen Wakad road width = 8", 8.0),
+            ("Widen Wakad road width 8", 8.0),
+            ("Widen Wakad road to 8 m", 8.0),
+            ("Widen Wakad road to 8 metres", 8.0),
+        ]
+        parser = PCMCNLPParser()
+        for phrase, expected in cases:
+            with self.subTest(phrase=phrase):
+                parsed = parser.parse(phrase)
+                self.assertEqual(parsed.road_width_target_m, expected)
+
+    def test_other_units_are_not_read_as_width(self):
+        cases = [
+            "Widen Wakad road within 12 months",
+            "Widen Wakad road for 12 miles",
+            "Widen Wakad road for 12 km",
+            "Widen Wakad road for 12km",
+        ]
+        parser = PCMCNLPParser()
+        for phrase in cases:
+            with self.subTest(phrase=phrase):
+                parsed = parser.parse(phrase)
+                self.assertIsNone(parsed.road_width_target_m)
+
+    def test_explicit_width_phrase_beats_earlier_measurement(self):
+        parser = PCMCNLPParser()
+        parsed = parser.parse(
+            "Add a 5 m footpath and widen Wakad road to 8 m wide"
+        )
+        self.assertEqual(parsed.road_width_target_m, 8.0)
