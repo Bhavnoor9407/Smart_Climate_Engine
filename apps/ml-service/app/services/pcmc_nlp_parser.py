@@ -99,17 +99,20 @@ class PCMCNLPParser:
     
     def _extract_budget(self, text: str) -> Optional[float]:
         amount = r'(?<![\d,.])(\d+(?:,+\d+)*(?:\.\d+)?)(?!\d|[.,]+\d)'
+        # Allow spaces around grouping commas only when a monetary unit follows,
+        # so prose commas between separate constraints (e.g. "budget 50, 200 trees") stay split.
+        spaced_amount = r'(?<![\d,.])(\d+(?:(?:\s*,)+\s*\d+)*(?:\.\d+)?)(?!\d|[.,]+\d)'
         currency = r'(?:rs\.?|₹|inr)'
         unit = r'(?P<unit>cr(?:ore)?s?|la(?:kh|c(?:h)?)s?|rupees?)\b'
         patterns = [
-            rf'{currency}\s*{amount}\s*{unit}',
-            rf'{amount}\s*{unit}',
+            rf'{currency}\s*{spaced_amount}\s*{unit}',
+            rf'{spaced_amount}\s*{unit}',
             rf'budget\s+(?:of|is|=)?\s*{currency}?\s*{amount}',
         ]
         for pat in patterns:
             m = re.search(pat, text, re.I)
             if m:
-                raw = m.group(1)
+                raw = re.sub(r'\s+', '', m.group(1))
                 whole = raw.partition('.')[0]
                 if ',' in whole and not re.fullmatch(
                     r'\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}', whole
