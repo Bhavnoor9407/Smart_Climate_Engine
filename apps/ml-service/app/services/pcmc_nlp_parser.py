@@ -134,12 +134,19 @@ class PCMCNLPParser:
         return None
     
     def _extract_width(self, text: str) -> Optional[float]:
-        m = re.search(r'(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)\s*(?:wide|width)?', text, re.I)
-        if m:
-            return float(m.group(1))
-        m = re.search(r'width\s+(?:of|=|to)?\s*(\d+(?:\.\d+)?)', text, re.I)
-        if m:
-            return float(m.group(1))
+        # The word boundary after the unit keeps words such as months and
+        # miles from matching as metres, while explicit width phrases win
+        # over any other measurement mentioned earlier in the request.
+        unit = r'(?:meters?|metres?|m)\b'
+        patterns = [
+            rf'(\d+(?:\.\d+)?)\s*{unit}\s*(?:wide|width)\b',
+            rf'\bwidth\s*(?:of|to|=|:)?\s*(\d+(?:\.\d+)?)(?:\s*{unit})?',
+            rf'(\d+(?:\.\d+)?)\s*{unit}',
+        ]
+        for pattern in patterns:
+            m = re.search(pattern, text, re.I)
+            if m:
+                return float(m.group(1))
         return None
     
     def _extract_green_infra(self, text: str) -> bool:
