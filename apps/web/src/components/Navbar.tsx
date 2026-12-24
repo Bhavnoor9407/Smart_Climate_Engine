@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useSyncExternalStore } from "react";
 import { Sun, Moon, History } from "lucide-react";
 import type { AnalysisResult } from "../lib/infra-api";
 
@@ -18,17 +18,35 @@ const TABS = [
   { id: "chat", label: "Assistant" },
 ];
 
+function subscribeToTheme(onChange: () => void) {
+  const root = document.documentElement;
+  try {
+    const theme = localStorage.getItem("theme");
+    if (theme === "light" || theme === "dark") {
+      root.classList.toggle("dark", theme === "dark");
+    }
+  } catch {
+    // Storage may be disabled. Keep the current theme.
+  }
+
+  const observer = new MutationObserver(onChange);
+  observer.observe(root, { attributeFilter: ["class"] });
+  return () => observer.disconnect();
+}
+
 export function Navbar({ activeTab, setActiveTab, activeProject }: NavbarProps) {
-  const [isDark, setIsDark] = useState(false);
+  const isDark = useSyncExternalStore(
+    subscribeToTheme,
+    () => document.documentElement.classList.contains("dark"),
+    () => false,
+  );
 
   const toggleTheme = () => {
-    const html = document.documentElement;
-    if (html.classList.contains("dark")) {
-      html.classList.remove("dark");
-      setIsDark(false);
-    } else {
-      html.classList.add("dark");
-      setIsDark(true);
+    const dark = document.documentElement.classList.toggle("dark");
+    try {
+      localStorage.setItem("theme", dark ? "dark" : "light");
+    } catch {
+      // The selection still applies to this page.
     }
   };
 
