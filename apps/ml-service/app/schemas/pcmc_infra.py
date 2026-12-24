@@ -1,4 +1,5 @@
-from pydantic import BaseModel
+import math
+from pydantic import BaseModel, model_validator
 from typing import Optional
 
 
@@ -30,3 +31,21 @@ class SimulateInput(BaseModel):
     permeable_paving_pct: Optional[float] = None
     tree_species: Optional[str] = None
     weights: WeightOverride = WeightOverride()
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_park_area(cls, data):
+        if not isinstance(data, dict) or data.get("project_type") != "park":
+            return data
+        area = data.get("area_hectares")
+        if area is None:
+            return data
+        if isinstance(area, bool):
+            raise ValueError("area_hectares must be a positive finite number")
+        try:
+            value = float(area)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("area_hectares must be a positive finite number") from exc
+        if not math.isfinite(value) or value <= 0:
+            raise ValueError("area_hectares must be a positive finite number")
+        return data
