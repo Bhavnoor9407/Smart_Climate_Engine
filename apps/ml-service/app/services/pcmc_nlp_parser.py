@@ -98,18 +98,30 @@ class PCMCNLPParser:
         return "PCMC Area", None, None
     
     def _extract_budget(self, text: str) -> Optional[float]:
-        # Prefer explicit currency units; normalize lakh amounts to crores.
+        amount = r'(?<![\d,.])(\d+(?:,+\d+)*(?:\.\d+)?)(?!\d|[.,]+\d)'
+        currency = r'(?:rs\.?|₹|inr)'
+        unit = r'(?P<unit>cr(?:ore)?s?|la(?:kh|c(?:h)?)s?|rupees?)\b'
         patterns = [
-            r'(?:rs\.?|₹|inr)\s*(\d+(?:\.\d+)?)\s*(?P<unit>cr(?:ore)?s?|la(?:kh|c(?:h)?)s?)\b',
-            r'(\d+(?:\.\d+)?)\s*(?P<unit>cr(?:ore)?s?|la(?:kh|c(?:h)?)s?)\b',
-            r'budget\s+(?:of|is|=)?\s*(?:rs\.?|₹|inr)?\s*(\d+(?:\.\d+)?)',
+            rf'{currency}\s*{amount}\s*{unit}',
+            rf'{amount}\s*{unit}',
+            rf'budget\s+(?:of|is|=)?\s*{currency}?\s*{amount}',
         ]
         for pat in patterns:
             m = re.search(pat, text, re.I)
             if m:
-                val = float(m.group(1))
-                unit = m.groupdict().get("unit")
-                return val / 100 if unit and unit.lower().startswith("la") else val
+                raw = m.group(1)
+                whole = raw.partition('.')[0]
+                if ',' in whole and not re.fullmatch(
+                    r'\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3}', whole
+                ):
+                    return None
+                value = float(raw.replace(',', ''))
+                matched_unit = (m.groupdict().get('unit') or '').lower()
+                if matched_unit.startswith('la'):
+                    return value / 100
+                if matched_unit.startswith('rupee'):
+                    return value / 10_000_000
+                return value
         return None
     
     def _extract_deadline(self, text: str) -> Optional[int]:
